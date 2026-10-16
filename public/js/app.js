@@ -574,9 +574,15 @@ function removeHighlight(state, h) {
 }
 
 const quoteMarkdown = (text, d) => `> "${text.trim().split(/\n+/).join('\n> ')}"\n\n— [[${d ? d.id.replace(/^local:/, '').replace(/\.md$/i, '') : ''}]]`;
-async function copy(text) {
-  try { await navigator.clipboard.writeText(text); toast('Copied as markdown quote'); }
-  catch { toast('Clipboard unavailable'); }
+// Inside the iOS app the page isn't a secure context, so the clipboard goes through the native shell.
+const nativeBridge = window.ReactNativeWebView;
+const postNative = msg => nativeBridge?.postMessage(JSON.stringify(msg));
+async function copy(text, done = 'Copied as markdown quote') {
+  try {
+    if (nativeBridge) postNative({ type: 'copy', text });
+    else await navigator.clipboard.writeText(text);
+    toast(done);
+  } catch { toast('Clipboard unavailable'); }
 }
 
 // Annotation sheet (screen 03): colour, category, markdown note with [[ ]] / # / B / quote.
@@ -847,6 +853,7 @@ async function renderSettings() {
     <div class="group-title">Vault connection</div>
     <div class="card group">
       <div class="set-row"><div class="grow">Server<small>${esc(location.origin)}${i ? ` · ${esc(i.vault)} on ${esc(i.host)}` : ''}</small></div><span class="pill ${store.net.online ? 'ok' : ''}">${store.net.online ? 'Connected' : 'Offline'}</span></div>
+      ${nativeBridge ? `<div class="set-row" style="border-top:0;padding-top:0"><input class="input" id="server" type="url" value="${esc(location.origin)}" placeholder="http://100.x.y.z:8787" autocomplete="off" autocapitalize="off"></div>` : ''}
       <div class="set-row"><div class="grow">Access token<small>Only needed if the server was started with TOKEN=…</small></div></div>
       <div class="set-row" style="border-top:0;padding-top:0"><input class="input" id="token" type="password" value="${esc(prefs.token)}" placeholder="Optional" autocomplete="off"></div>
       <div class="set-row"><div class="grow">Unsynced changes<small>${pendingN ? `${pendingN} note${pendingN === 1 ? '' : 's'} waiting` : 'Everything is on the server'}</small></div><button class="btn outline" data-act="flush">${icon('sync')}Sync now</button></div>
@@ -869,7 +876,7 @@ document.addEventListener('click', async e => {
   // In-article interactions.
   if (app.doc && app.doc.article.contains(t)) {
     const copyBtn = t.closest('.code-head .copy');
-    if (copyBtn) { navigator.clipboard?.writeText(copyBtn.closest('.code').querySelector('code').textContent).then(() => toast('Code copied')); return; }
+    if (copyBtn) { copy(copyBtn.closest('.code').querySelector('code').textContent, 'Code copied'); return; }
     const wl = t.closest('a.wikilink');
     if (wl) {
       e.preventDefault();
@@ -922,6 +929,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', e => {
   const f = e.target.dataset?.filter;
   if (f) { app.list[f] = e.target.value; renderHighlights(true); }
+  if (e.target.id === 'server') postNative({ type: 'setServer', url: e.target.value.trim() });
   if (e.target.id === 'token') { savePrefs({ token: e.target.value.trim() }); toast('Token saved'); loadTree(); }
 });
 

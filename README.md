@@ -69,3 +69,32 @@ CHROME=… PLAYWRIGHT_CORE=… node test/e2e.mjs DIR # 25 browser checks incl. A
 The e2e test expects a vault copy at `DIR/vault` containing `test/fixtures/Book Habits.md` under `04 Resources/`, served on `:8790`. It never touches the real vault.
 
 Screenshots from the e2e run are in `docs/screenshots/`.
+
+## iPhone app (`mobile/`)
+
+An Expo (React Native, SDK 58) shell that runs the same reader inside a WKWebView. `scripts/build-embed.mjs` inlines the PWA into `mobile/web/page.ts`. The WebView loads it with `baseUrl` set to the vault server, so `/api/` calls and IndexedDB work exactly as in the browser. The native side provides the clipboard (the page isn't a secure context) and a saved server address, changeable in Settings → Vault connection. No Xcode needed.
+
+After any change in `public/`, regenerate the page:
+
+```bash
+npm run build:mobile
+```
+
+**Try it now in Expo Go (free):**
+
+```bash
+cd mobile && REACT_NATIVE_PACKAGER_HOSTNAME=100.120.4.71 npx expo start --lan
+```
+
+Then open `exp://100.120.4.71:8081` in Expo Go on the phone (Tailscale on).
+
+**Install a standalone app (EAS cloud build, needs the $99/yr Apple Developer Program):**
+
+```bash
+cd mobile
+npx eas-cli@latest login
+npx eas-cli@latest device:create                      # open the link on the iPhone to register it
+npx eas-cli@latest build -p ios --profile preview     # ad hoc build; install from the link/QR
+```
+
+On the iPhone, turn on Settings → Privacy & Security → Developer Mode when iOS asks. `production` + `eas submit` goes to TestFlight instead.

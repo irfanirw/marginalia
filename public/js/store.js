@@ -11,20 +11,26 @@ function db() {
     r.onerror = () => rej(r.error);
   }));
 }
+// Cache misses must never break reading: if IndexedDB is unavailable (some embedded
+// WebViews, private mode) every call resolves to undefined instead of throwing.
 async function tx(mode, fn) {
-  const d = await db();
-  return new Promise((res, rej) => {
-    const t = d.transaction(STORE, mode);
-    const out = fn(t.objectStore(STORE));
-    t.oncomplete = () => res(out?.result);
-    t.onerror = () => rej(t.error);
-  });
+  try {
+    const d = await db();
+    return await new Promise((res, rej) => {
+      const t = d.transaction(STORE, mode);
+      const out = fn(t.objectStore(STORE));
+      t.oncomplete = () => res(out?.result);
+      t.onerror = () => rej(t.error);
+    });
+  } catch {
+    return undefined;
+  }
 }
 export const kv = {
   get: k => tx('readonly', s => s.get(k)),
   set: (k, v) => tx('readwrite', s => s.put(v, k)),
   del: k => tx('readwrite', s => s.delete(k)),
-  keys: () => tx('readonly', s => s.getAllKeys()),
+  keys: async () => (await tx('readonly', s => s.getAllKeys())) || [],
 };
 
 // ---- prefs (small, synchronous) -------------------------------------------
