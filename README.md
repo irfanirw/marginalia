@@ -88,6 +88,22 @@ cd mobile && REACT_NATIVE_PACKAGER_HOSTNAME=100.120.4.71 npx expo start --lan
 
 Then open `exp://100.120.4.71:8081` in Expo Go on the phone (Tailscale on).
 
+**Install on iPhone for free (no Xcode, no paid Apple account):**
+
+1. **Build.** Push this repo to a *private* GitHub repo. Then go to Actions → **iOS unsigned IPA** → *Run workflow* (or push a tag `ios-v1`). A free GitHub Mac builds the app in about 15–25 minutes. Download the `Marginalia-unsigned-ipa` artifact and unzip it to get `Marginalia-unsigned.ipa`.
+2. **Sign and install** on your Mac (or a Windows PC) with your normal Apple ID:
+   - **Sideloadly** (sideloadly.io): connect the iPhone by USB, drop in the `.ipa`, enter your Apple ID, then *Start*.
+   - or **AltStore** (altstore.io): install AltServer, install AltStore on the phone, then open the `.ipa` from AltStore → My Apps → **+**.
+3. **On the iPhone:**
+   - Settings → General → VPN & Device Management → trust your Apple ID.
+   - Settings → Privacy & Security → **Developer Mode** → on (the phone restarts).
+4. **Keep Tailscale connected.** The app talks to `http://100.120.4.71:8787`; you can change this in Settings → Vault connection.
+
+Free-account limits:
+- The app **expires after 7 days**. Re-sign it with Sideloadly; your highlights live in the vault, so nothing is lost. With AltServer running on the Mac, AltStore refreshes it automatically over the same Wi-Fi.
+- At most 3 sideloaded apps at a time.
+- Rebuild (step 1) only when the code changes. Re-signing the same `.ipa` is enough to renew.
+
 **Install a standalone app (EAS cloud build, needs the $99/yr Apple Developer Program):**
 
 ```bash
