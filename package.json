@@ -1,0 +1,17 @@
+{
+  "name": "marginalia",
+  "version": "1.0.0",
+  "description": "Marginalia — Phase 0 PWA markdown reader with highlights & bookmarks",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "markdown-it": "^14.3.3"
+  },
+  "type": "module"
+}

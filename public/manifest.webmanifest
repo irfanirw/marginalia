@@ -1,0 +1,14 @@
+{
+  "name": "Marginalia",
+  "short_name": "Marginalia",
+  "description": "Read, highlight and bookmark the markdown in your vault.",
+  "start_url": "/#/library",
+  "display": "standalone",
+  "background_color": "#FAF9F6",
+  "theme_color": "#FAF9F6",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
