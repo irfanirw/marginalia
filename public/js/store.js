@@ -36,7 +36,7 @@ export const kv = {
 // ---- prefs (small, synchronous) -------------------------------------------
 
 const PREFS_KEY = 'marginalia.prefs';
-const DEFAULT_PREFS = { theme: 'system', fontSize: 19, lineHeight: 1.65, source: 'vault', exportMode: 'sidecar', lastColor: 'yellow', token: '' };
+const DEFAULT_PREFS = { theme: 'system', fontSize: 19, lineHeight: 1.65, source: 'vault', exportMode: 'sidecar', lastColor: 'yellow', listSort: 'newest', token: '' };
 export const prefs = { ...DEFAULT_PREFS, ...safeJSON(localStorage.getItem(PREFS_KEY)) };
 export function savePrefs(patch) {
   Object.assign(prefs, patch);
@@ -83,6 +83,10 @@ export async function tree() {
 }
 
 export const search = q => api('/api/search?q=' + encodeURIComponent(q));
+
+// Vault root folder — browse the VPS and switch the root (Settings → Vault folder).
+export const listFs = p => api('/api/fs' + (p ? '?path=' + encodeURIComponent(p) : ''));
+export const setRoot = p => api('/api/root', { method: 'POST', body: JSON.stringify({ path: p }) });
 
 // Documents: network first, cached copy when offline (NFR-2). Local files live only in IDB.
 export async function getDoc(id) {

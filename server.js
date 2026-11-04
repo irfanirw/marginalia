@@ -5,7 +5,7 @@
 
 import http from 'node:http';
 import fs from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
+import { createReadStream, readFileSync, writeFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -13,12 +13,36 @@ import { exportMarkdown, mergeExportIntoNote, setTimezoneOffset } from './lib/ex
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
-const VAULT = path.resolve((process.env.VAULT || '~/ObsidianVault').replace(/^~/, os.homedir()));
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 8787);
 const TOKEN = process.env.TOKEN || '';
 const SIDECAR_DIR = '_highlights';
 const SKIP = new Set(['.git', '.obsidian', '.trash', 'node_modules', SIDECAR_DIR]);
+
+// ---- vault root -------------------------------------------------------------
+// The root is changeable at runtime from the app (Settings → Vault folder). A folder chosen
+// in the app is remembered in ~/.marginalia.json and WINS over $VAULT on the next start —
+// otherwise the app's own choice would silently revert on restart. $VAULT is only the
+// fallback used before any folder has been chosen.
+const CONFIG_FILE = path.join(os.homedir(), '.marginalia.json');
+const DEFAULT_VAULT = path.resolve((process.env.VAULT || '~/ObsidianVault').replace(/^~/, os.homedir()));
+
+const readConfig = () => { try { return JSON.parse(readFileSync(CONFIG_FILE, 'utf8')); } catch { return {}; } };
+const isDir = p => { try { return statSync(p).isDirectory(); } catch { return false; } };
+
+let VAULT = (() => {
+  const saved = readConfig().vault;
+  if (typeof saved === 'string' && saved.startsWith('/') && isDir(saved)) return path.resolve(saved);
+  return DEFAULT_VAULT;
+})();
+
+function setVault(p) {
+  VAULT = path.resolve(p);
+  const cfg = readConfig();
+  cfg.vault = VAULT;
+  writeFileSync(CONFIG_FILE, JSON.stringify(cfg, null, 2) + '\n');
+  console.log(`Marginalia vault root → ${VAULT}`);
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -38,6 +62,50 @@ function vaultPath(rel) {
   if (abs !== VAULT && !abs.startsWith(VAULT + path.sep)) throw new HttpError(403, 'outside vault');
   if (path.relative(VAULT, abs).split(path.sep).some(p => p.startsWith('.'))) throw new HttpError(403, 'hidden path');
   return abs;
+}
+
+// Absolute-path guard for the folder browser. The browser deliberately reaches OUTSIDE the
+// vault — that is how you pick a new root — so it lists directory names only and never file
+// bodies. Requests are already gated by the same TOKEN auth as every other /api route.
+function absPath(p) {
+  if (typeof p !== 'string' || !p.startsWith('/')) throw new HttpError(400, 'absolute path required');
+  return path.resolve(p);
+}
+
+const FS_LIST_LIMIT = 300;
+
+// List the sub-directories of an absolute path, for the root-folder picker.
+async function listDirs(abs) {
+  let entries;
+  try { entries = await fs.readdir(abs, { withFileTypes: true }); }
+  catch (e) {
+    if (e.code === 'EACCES' || e.code === 'EPERM') throw new HttpError(403, 'folder not readable');
+    throw new HttpError(404, 'no such folder');
+  }
+  const dirs = [];
+  for (const e of entries) {
+    if (dirs.length >= FS_LIST_LIMIT) break;
+    // Hide the same noise the vault itself ignores, so `.git` / `.obsidian` can't be picked
+    // as a root by accident. Other dot-folders stay listed — you may well want `~/.config`.
+    if (e.name.startsWith('.') || SKIP.has(e.name)) continue;
+    let dir = e.isDirectory();
+    if (!dir && e.isSymbolicLink()) {
+      try { dir = (await fs.stat(path.join(abs, e.name))).isDirectory(); } catch { dir = false; }
+    }
+    if (dir) dirs.push({ name: e.name, path: path.join(abs, e.name) });
+  }
+  dirs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const parent = path.dirname(abs);
+  return {
+    path: abs,
+    parent: parent === abs ? null : parent,
+    home: os.homedir(),
+    isRoot: abs === '/',
+    isVault: abs === VAULT,
+    vault: VAULT,
+    truncated: dirs.length >= FS_LIST_LIMIT,
+    dirs,
+  };
 }
 
 // docId is a vault path ("04 Resources/Book Habits.md") or "local:<file name>".
@@ -140,10 +208,19 @@ const routes = {
     const files = flatten(await tree());
     const cars = await allSidecars();
     return {
-      vault: path.basename(VAULT), host: os.hostname(), files: files.length,
+      vault: path.basename(VAULT), vaultPath: VAULT, host: os.hostname(), files: files.length,
       highlights: cars.reduce((n, c) => n + (c.highlights?.length || 0), 0),
       bookmarks: cars.reduce((n, c) => n + (c.bookmarks?.length || 0), 0),
     };
+  },
+  // Folder browser + root switch. Directories only; see absPath().
+  'GET /api/fs': async (url) => listDirs(absPath(url.searchParams.get('path') || VAULT)),
+  'POST /api/root': async (url, req) => {
+    const { path: p } = await body(req);
+    const abs = absPath(p);
+    if (!isDir(abs)) throw new HttpError(400, 'not a folder');
+    setVault(abs);
+    return { ok: true, vault: VAULT, name: path.basename(VAULT) };
   },
   'GET /api/tree': async () => tree(),
   'GET /api/file': async (url) => {

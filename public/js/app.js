@@ -41,7 +41,7 @@ const app = {
   route: null,
   search: '',
   openFolders: new Set(JSON.parse(localStorage.getItem('marginalia.open') || '[]')),
-  list: { scope: 'doc', tab: 'highlights', color: 'all', category: 'all', sort: 'position' },
+  list: { scope: 'doc', tab: 'highlights', color: 'all', category: 'all', sort: prefs.listSort || 'newest' },
 };
 
 function toast(msg, ms = 2200) {
@@ -201,7 +201,7 @@ function folderNode(n, cached, last, i, top) {
   const anyCached = flatten(n.children).some(f => cached.has(f.path));
   return `<div class="folder ${top ? 'card' : ''} ${open ? 'open' : ''}" data-folder="${esc(n.path)}">
     <button class="row" data-act="toggle-folder"><span class="ico ${top ? 'c' + ((i % 3) + 1) : ''}">${icon('library')}</span>
-      <span class="txt"><span class="name"><span>${esc(n.name)}</span></span><span class="meta">${n.count} file${n.count === 1 ? '' : 's'} · ${active ? 'Contains active reading' : 'Modified ' + relTime(n.mtime)}</span></span>
+      <span class="txt"><span class="name"><span>${esc(n.name)}</span></span><span class="meta"><span class="meta-txt">${n.count} file${n.count === 1 ? '' : 's'} · ${active ? 'Contains active reading' : 'Modified ' + relTime(n.mtime)}</span></span></span>
       ${active ? '<span class="dot-active"></span>' : anyCached ? `<svg style="color:var(--ok)"><use href="#i-check"/></svg>` : ''}
       ${icon('chev', 'chev')}</button>
     ${open ? `<div class="folder-body">${n.children.map((c, j) => c.type === 'dir' ? folderNode(c, cached, last, j, false) : fileRow(c, null, '', cached)).join('')}</div>` : ''}
@@ -211,9 +211,13 @@ function folderNode(n, cached, last, i, top) {
 function fileRow(f, snippet, cls = '', cached = new Set()) {
   const id = f.id || f.path;
   const meta = snippet != null ? esc(snippet || f.path) : `${esc(relTime(f.mtime))} · ${readMins(f.size)} min read`;
+  const badge = cached.has(id) ? `<span class="pill ok" title="Available offline" aria-label="Available offline">${icon('check')}<span class="pill-txt">Cached</span></span>` : '';
+  // The Cached badge lives on the META line, never beside the title — beside it, it
+  // took ~85 of ~145pt and crushed titles to ~5 chars on a phone (Arbit…, Burd…).
   return `<a class="row ${cls}" href="#/read/${encodeURIComponent(id)}">
     <span class="ico">${icon('file')}</span>
-    <span class="txt"><span class="name"><span>${esc(f.name.replace(/\.md$/i, ''))}</span>${cached.has(id) ? `<span class="pill ok">${icon('check')}Cached</span>` : ''}</span><span class="meta">${meta}</span></span>
+    <span class="txt"><span class="name"><span>${esc(f.name.replace(/\.md$/i, ''))}</span></span>
+    <span class="meta"><span class="meta-txt">${meta}</span>${badge}</span></span>
     <span class="size">${kb(f.size)}</span>${icon('chev', 'chev')}</a>`;
 }
 
@@ -256,6 +260,7 @@ async function renderReader(id, params) {
   const title = store.titleOf(id);
   setNav(`<button class="icon-btn" data-act="back" aria-label="Back">${icon('back')}</button>
     <div class="brand"><span class="glyph">${icon('file')}</span><div class="brand-text"><b>${esc(title)}</b></div></div>
+    <button class="icon-btn" data-act="doc-reload" id="reload-btn" aria-label="Reload note" title="Reload from vault">${icon('sync')}</button>
     <button class="icon-btn" data-act="bookmark" id="bm-btn" aria-label="Bookmark">${icon('bookmark')}</button>
     <button class="icon-btn" data-act="doc-highlights" aria-label="Highlights">${icon('highlighter')}</button>
     <button class="icon-btn" data-act="type" aria-label="Typography">${icon('type')}</button>`);
@@ -287,6 +292,49 @@ async function renderReader(id, params) {
     restorePosition(params);
     updateProgress();
   });
+}
+
+/**
+ * Re-fetch the current note from the vault and re-render it in place, keeping the
+ * reader's place. store.getDoc() is network-first, so this picks up edits made to
+ * the .md on disk (another device, an editor, or a sync writing the file).
+ */
+async function reloadDoc() {
+  const d = app.doc;
+  if (!d) return;
+  const id = d.id;
+  const wasLocal = store.isLocal(id);
+  // Capture where we were BEFORE the DOM is replaced: the anchor block and exactly
+  // where it sat in the viewport, so the reader lands on the same pixel afterwards.
+  const anchor = topBlock();
+  const keep = {
+    blockId: anchor?.id || null,
+    offset: anchor ? anchor.el.getBoundingClientRect().top : 0,
+    pct: scrollPercent(),
+  };
+
+  try {
+    await renderReader(id, new URLSearchParams());
+  } catch (e) {
+    return toast(`Couldn’t reload: ${e.message}`);
+  }
+  const doc = app.doc;
+  // Restore by anchoring the same block at the same viewport offset. Run twice: once
+  // on the next frame, and again shortly after, since fonts/images can reflow late and
+  // shift the measured position.
+  const settle = () => {
+    if (!app.doc || app.doc.id !== id) return;
+    const el = keep.blockId ? doc.blocks.find(b => b.id === keep.blockId)?.el : null;
+    if (el) window.scrollTo(0, Math.max(0, scrollY + el.getBoundingClientRect().top - keep.offset));
+    else window.scrollTo(0, keep.pct * (document.documentElement.scrollHeight - innerHeight));
+    updateProgress();
+  };
+  requestAnimationFrame(settle);
+  setTimeout(settle, 160);
+
+  if (wasLocal) toast('Local copy — open it from Files again to pick up edits');
+  else if (doc?.offline) toast('Offline — showing the saved copy');
+  else toast('Reloaded from vault');
 }
 
 function frontmatterCard(fm, file) {
@@ -577,12 +625,45 @@ const quoteMarkdown = (text, d) => `> "${text.trim().split(/\n+/).join('\n> ')}"
 // Inside the iOS app the page isn't a secure context, so the clipboard goes through the native shell.
 const nativeBridge = window.ReactNativeWebView;
 const postNative = msg => nativeBridge?.postMessage(JSON.stringify(msg));
+
+/**
+ * Legacy copy — works in INSECURE contexts (plain http://), where the async
+ * Clipboard API is undefined. Deprecated but universally supported, and the
+ * only option when the page isn't served over https (e.g. a Tailscale IP).
+ */
+function legacyCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  // Must be rendered (not display:none) for iOS to honour the selection.
+  ta.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0;font-size:16px';
+  document.body.appendChild(ta);
+  const sel = document.getSelection();
+  const prev = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+  ta.select();
+  try { ta.setSelectionRange(0, ta.value.length); } catch { /* iOS */ }
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  document.body.removeChild(ta);
+  if (prev && sel) { sel.removeAllRanges(); sel.addRange(prev); }
+  return ok;
+}
+
 async function copy(text, done = 'Copied as markdown quote') {
+  // 1) native shell (iOS wrapper) — always the best path there
+  if (nativeBridge) { postNative({ type: 'copy', text }); toast(done); return; }
+  // 2) async Clipboard API — secure contexts only (https / localhost)
   try {
-    if (nativeBridge) postNative({ type: 'copy', text });
-    else await navigator.clipboard.writeText(text);
-    toast(done);
-  } catch { toast('Clipboard unavailable'); }
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      toast(done);
+      return;
+    }
+  } catch { /* fall through to the legacy path */ }
+  // 3) legacy execCommand — survives plain http
+  if (legacyCopy(text)) { toast(done); return; }
+  // 4) last resort — leave it selected so a manual copy works
+  toast('Clipboard blocked by the browser — text selected, press ⌘/Ctrl + C');
 }
 
 // Annotation sheet (screen 03): colour, category, markdown note with [[ ]] / # / B / quote.
@@ -854,6 +935,7 @@ async function renderSettings() {
     <div class="card group">
       <div class="set-row"><div class="grow">Server<small>${esc(location.origin)}${i ? ` · ${esc(i.vault)} on ${esc(i.host)}` : ''}</small></div><span class="pill ${store.net.online ? 'ok' : ''}">${store.net.online ? 'Connected' : 'Offline'}</span></div>
       ${nativeBridge ? `<div class="set-row" style="border-top:0;padding-top:0"><input class="input" id="server" type="url" value="${esc(location.origin)}" placeholder="http://100.x.y.z:8787" autocomplete="off" autocapitalize="off"></div>` : ''}
+      <div class="set-row"><div class="grow">Vault folder<small class="mono">${esc(i?.vaultPath || 'unknown')}</small></div><button class="btn outline" data-act="pick-root">Change</button></div>
       <div class="set-row"><div class="grow">Access token<small>Only needed if the server was started with TOKEN=…</small></div></div>
       <div class="set-row" style="border-top:0;padding-top:0"><input class="input" id="token" type="password" value="${esc(prefs.token)}" placeholder="Optional" autocomplete="off"></div>
       <div class="set-row"><div class="grow">Unsynced changes<small>${pendingN ? `${pendingN} note${pendingN === 1 ? '' : 's'} waiting` : 'Everything is on the server'}</small></div><button class="btn outline" data-act="flush">${icon('sync')}Sync now</button></div>
@@ -867,6 +949,59 @@ async function renderSettings() {
     <div class="group-title">About</div>
     <div class="card group"><div class="set-row"><div class="grow">Marginalia · Phase 0 (PWA)<small>Anchors use W3C TextQuoteSelector + fuzzy fallback. Add to Home Screen from Safari’s share menu for a full-screen app.</small></div></div></div>`;
   wireTypography($('#typo'));
+}
+
+// ---- vault root picker (Settings → Vault folder) ---------------------------------------
+
+// Browse the VPS and pick a new root. The server lists directories only, never file bodies,
+// and every request goes through the same token auth as the rest of /api.
+async function openRootPicker(dir) {
+  let d;
+  try { d = await store.listFs(dir); }
+  catch (e) { return toast(e.message || 'Could not read that folder'); }
+
+  const row = (label, target, act, ico) =>
+    `<button class="fs-row" data-fs="${act}" data-path="${esc(target)}"><svg><use href="#i-${ico}"/></svg><span class="grow">${esc(label)}</span>${act === 'up' ? '' : '<svg class="chev"><use href="#i-chev"/></svg>'}</button>`;
+
+  openSheet(`<h3>Vault folder</h3>
+    <div class="fs-path mono">${esc(d.path)}${d.isVault ? ' · <b>current</b>' : ''}</div>
+    <div class="fs-list">
+      ${d.parent ? row('..', d.parent, 'up', 'back') : ''}
+      ${d.dirs.map(x => row(x.name, x.path, 'cd', 'library')).join('')}
+      ${d.dirs.length ? '' : '<div class="fs-empty">No sub-folders here</div>'}
+    </div>
+    ${d.truncated ? '<div class="fs-note">Showing the first 300 folders.</div>' : ''}
+    <div class="sheet-actions fs-actions">
+      <button class="btn outline" data-fs="go" data-path="${esc(d.home)}">Home</button>
+      <button class="btn outline" data-fs="go" data-path="/">/</button>
+      <span class="grow"></span>
+      ${d.isVault
+        ? '<button class="btn outline" disabled>Current folder</button>'
+        : `<button class="btn primary" data-fs="use" data-path="${esc(d.path)}">Use this folder</button>`}
+    </div>`);
+
+  sheet.onclick = e => {
+    const b = e.target.closest('[data-fs]');
+    if (!b) return;
+    const { fs, path: p } = b.dataset;
+    if (fs === 'use') return applyRoot(p);
+    return openRootPicker(p);
+  };
+}
+
+async function applyRoot(p) {
+  try {
+    const r = await store.setRoot(p);
+    closeSheet();
+    // Document ids are vault-relative, so the same name means a different note under a new
+    // root — drop the cached bodies rather than risk serving the old root's content.
+    await store.clearDocCache();
+    app.info = null;
+    app.openFolders = new Set();
+    await loadTree();
+    if (app.route?.name === 'settings') renderSettings();
+    toast(`Vault folder → ${r.name}`);
+  } catch (e) { toast(e.message || 'Could not change the folder'); }
 }
 
 // ---- global events ---------------------------------------------------------------------
@@ -905,6 +1040,7 @@ document.addEventListener('click', async e => {
     case 'type': return openTypography();
     case 'focus-search': return $('#q')?.focus();
     case 'back': return history.length > 1 ? history.back() : go('library');
+    case 'doc-reload': return reloadDoc();
     case 'bookmark': return openBookmarkSheet();
     case 'outline': return openOutline();
     case 'doc-highlights': app.listDoc = app.doc?.id; app.list.scope = 'doc'; return go('highlights');
@@ -917,6 +1053,7 @@ document.addEventListener('click', async e => {
     }
     case 'refresh': case 'retry': await loadTree(); renderLibraryBody(); renderStats(); return toast('Vault refreshed');
     case 'pick': return $('#filepick').click();
+    case 'pick-root': return openRootPicker();
     case 'remove-local': await store.removeLocal(el.dataset.id); return renderLibraryBody();
     case 'hl-menu': return highlightMenu(el.closest('.hl-card'));
     case 'bm-menu': return bookmarkMenu(el.closest('.bm-row'));
@@ -928,7 +1065,11 @@ document.addEventListener('click', async e => {
 
 document.addEventListener('change', e => {
   const f = e.target.dataset?.filter;
-  if (f) { app.list[f] = e.target.value; renderHighlights(true); }
+  if (f) {
+    app.list[f] = e.target.value;
+    if (f === 'sort') savePrefs({ listSort: e.target.value });   // remember the choice
+    renderHighlights(true);
+  }
   if (e.target.id === 'server') postNative({ type: 'setServer', url: e.target.value.trim() });
   if (e.target.id === 'token') { savePrefs({ token: e.target.value.trim() }); toast('Token saved'); loadTree(); }
 });
