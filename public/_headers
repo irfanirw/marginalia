@@ -1,0 +1,42 @@
+# Security + caching headers for a static Cloudflare Pages deploy.
+# Drop in the publish root (next to index.html). Pages reads it as config.
+#
+# CSP notes — Marginalia is NOT as strict as IFC Sentinel, for two concrete reasons:
+#   1. Fonts come from Google Fonts (the server has no vendored font files), so the policy
+#      has to allow fonts.googleapis.com for the stylesheet and fonts.gstatic.com for the
+#      font binaries. IFC Sentinel vendors its fonts and needs neither.
+#   2. The app emits inline style attributes (style="…") in its generated markup, so
+#      style-src needs 'unsafe-inline'. Removing it would mean refactoring all of those into
+#      classes — worth doing, but it is an app change, not a header change.
+# The inline <script> that applies the saved theme before first paint is hashed, so
+# script-src stays hash-based with no 'unsafe-inline'. If that inline script is ever edited,
+# regenerate the hash or the page loads unstyled/flashing.
+#   python3 -c "import re,hashlib,base64;s=open('public/index.html').read();i=re.search(r'<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>',s,16).group(1);print('sha256-'+base64.b64encode(hashlib.sha256(i.encode()).digest()).decode())"
+
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-JKonp3hHZeOtPRGYTUT4SHQ15fPylHofWtbkTx6ZiKg='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Permissions-Policy: geolocation=(), camera=(), microphone=(), usb=(), payment=()
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+
+# Immutable: the vendored renderer
+/vendor/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Un-hashed app assets — must revalidate, or a deploy is invisible for up to an hour
+/css/*
+  Cache-Control: no-cache
+
+/js/*
+  Cache-Control: no-cache
+
+# The service worker must never be served stale, or the shell never updates
+/sw.js
+  Cache-Control: no-cache
+
+# The deploy marker must never be cached, or "is my update live?" lies
+/version.json
+  Cache-Control: no-store

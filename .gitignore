@@ -1,3 +1,5 @@
 node_modules/
 .env
 server.log
+public/vendor/
+public/version.json

@@ -59,6 +59,14 @@ async function api(path, opts = {}) {
     throw Object.assign(new Error('offline'), { offline: true });
   }
   net.online = true;
+  // A static host (Cloudflare Pages) answers unknown paths with index.html and status 200, so
+  // res.ok is true and res.json() would die with `Unexpected token '<'`. Check the content
+  // type and say something a human can act on instead.
+  if (!(res.headers.get('content-type') || '').includes('json')) {
+    const msg = 'No vault server at this address — this is the public build';
+    net.online = false; net.lastError = msg;
+    throw Object.assign(new Error(msg), { status: res.status, noServer: true });
+  }
   if (!res.ok) {
     const msg = (await res.json().catch(() => ({}))).error || res.statusText;
     net.lastError = msg;
