@@ -14,7 +14,9 @@ cd "$(dirname "$0")/.."                 # → repo root
 PROJECT="${PROJECT:-marginalia}"
 BRANCH="${BRANCH:-main}"
 DIST="public"
-DOMAIN="${DOMAIN:-marginalia.pages.dev}"
+# Cloudflare assigns <project>-<suffix>.pages.dev when the bare name is taken globally
+# (marginalia.pages.dev belongs to someone else — a Romanian page).
+DOMAIN="${DOMAIN:-marginalia-byp.pages.dev}"
 MSG="${1:-Update Marginalia}"
 
 if [ -f "$HOME/.cloudflare/credentials" ]; then
