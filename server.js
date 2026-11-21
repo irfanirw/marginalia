@@ -140,10 +140,20 @@ async function tree(dirAbs = VAULT) {
       out.push({ type: 'dir', name: e.name, path: rel, count, mtime, children });
     } else if (/\.md$/i.test(e.name)) {
       const st = await fs.stat(abs);
-      out.push({ type: 'file', name: e.name, path: rel, size: st.size, mtime: st.mtimeMs });
+      // "Created" is the file's birth time where the filesystem records one. ext4 usually
+      // does, but some mounts and sync tools report 0 — fall back to mtime so the ordering
+      // never collapses to 1970.
+      const created = st.birthtimeMs > 0 ? st.birthtimeMs : st.mtimeMs;
+      out.push({ type: 'file', name: e.name, path: rel, size: st.size, mtime: st.mtimeMs, created });
     }
   }
-  return out.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.type === 'dir' ? -1 : 1));
+  // Folders stay alphabetical and first; notes are listed newest-first by when they were
+  // created, so the most recent thinking sits at the top of every folder.
+  return out.sort((a, b) => {
+    if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
+    if (a.type === 'file') return (b.created ?? b.mtime) - (a.created ?? a.mtime);
+    return a.name.localeCompare(b.name, undefined, { numeric: true });
+  });
 }
 const flatten = nodes => nodes.flatMap(n => (n.type === 'dir' ? flatten(n.children) : [n]));
 const countFiles = nodes => flatten(nodes).length;

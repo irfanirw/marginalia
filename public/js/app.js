@@ -210,7 +210,7 @@ function folderNode(n, cached, last, i, top) {
 
 function fileRow(f, snippet, cls = '', cached = new Set()) {
   const id = f.id || f.path;
-  const meta = snippet != null ? esc(snippet || f.path) : `${esc(relTime(f.mtime))} · ${readMins(f.size)} min read`;
+  const meta = snippet != null ? esc(snippet || f.path) : `${esc(relTime(f.created ?? f.mtime))} · ${readMins(f.size)} min read`;
   const badge = cached.has(id) ? `<span class="pill ok" title="Available offline" aria-label="Available offline">${icon('check')}<span class="pill-txt">Cached</span></span>` : '';
   // The Cached badge lives on the META line, never beside the title — beside it, it
   // took ~85 of ~145pt and crushed titles to ~5 chars on a phone (Arbit…, Burd…).
