@@ -77,7 +77,7 @@ async function api(path, opts = {}) {
 }
 
 export const isLocal = id => id.startsWith('local:');
-export const titleOf = id => id.replace(/^local:/, '').replace(/^.*\//, '').replace(/\.(md|markdown|txt)$/i, '');
+export const titleOf = id => id.replace(/^local:/, '').replace(/^.*\//, '').replace(/\.(md|markdown|txt|epub)$/i, '');
 export const dirOf = id => (isLocal(id) ? '' : id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '');
 
 export async function info() {

@@ -10,6 +10,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { exportMarkdown, mergeExportIntoNote, setTimezoneOffset } from './lib/export.js';
+import { epubToMarkdown, looksLikeEpub } from './lib/epub.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -138,13 +139,14 @@ async function tree(dirAbs = VAULT) {
       if (!count) continue;
       const mtime = Math.max(...flatten(children).map(f => f.mtime));
       out.push({ type: 'dir', name: e.name, path: rel, count, mtime, children });
-    } else if (/\.md$/i.test(e.name)) {
+    } else if (/\.md$/i.test(e.name) || looksLikeEpub(e.name)) {
       const st = await fs.stat(abs);
       // "Created" is the file's birth time where the filesystem records one. ext4 usually
       // does, but some mounts and sync tools report 0 — fall back to mtime so the ordering
       // never collapses to 1970.
       const created = st.birthtimeMs > 0 ? st.birthtimeMs : st.mtimeMs;
-      out.push({ type: 'file', name: e.name, path: rel, size: st.size, mtime: st.mtimeMs, created });
+      out.push({ type: 'file', name: e.name, path: rel, size: st.size, mtime: st.mtimeMs, created,
+                 kind: looksLikeEpub(e.name) ? 'epub' : 'note' });
     }
   }
   // Folders stay alphabetical and first; notes are listed newest-first by when they were
@@ -181,7 +183,13 @@ async function search(q) {
   const needle = q.toLowerCase();
   const results = [];
   for (const f of flatten(await tree())) {
-    const text = await fs.readFile(path.join(VAULT, f.path), 'utf8');
+    // Books are searched on their extracted text, not their (binary) bytes.
+    let text;
+    try {
+      text = f.kind === 'epub'
+        ? epubToMarkdown(await fs.readFile(path.join(VAULT, f.path)), f.name).markdown
+        : await fs.readFile(path.join(VAULT, f.path), 'utf8');
+    } catch { continue; }
     const lower = text.toLowerCase();
     const inName = f.name.toLowerCase().includes(needle);
     const at = lower.indexOf(needle);
@@ -236,8 +244,18 @@ const routes = {
   'GET /api/file': async (url) => {
     const rel = url.searchParams.get('path');
     const abs = vaultPath(rel);
-    const [content, st] = await Promise.all([fs.readFile(abs, 'utf8'), fs.stat(abs)]);
-    return { path: rel, content, mtime: st.mtimeMs, size: st.size };
+    const st = await fs.stat(abs);
+    if (looksLikeEpub(rel)) {
+      // Flatten the book into one markdown document, so anchors, highlights, bookmarks, the
+      // outline, progress and position all keep working on it exactly as they do on a note.
+      const book = epubToMarkdown(await fs.readFile(abs), path.basename(rel).replace(/\.epub$/i, ''));
+      return {
+        path: rel, content: book.markdown, mtime: st.mtimeMs, size: st.size, kind: 'epub',
+        title: book.title, author: book.author, chapters: book.chapters,
+      };
+    }
+    const content = await fs.readFile(abs, 'utf8');
+    return { path: rel, content, mtime: st.mtimeMs, size: st.size, kind: 'note' };
   },
   'GET /api/search': async (url) => search(url.searchParams.get('q') || ''),
   'GET /api/state': async (url) => readSidecar(url.searchParams.get('doc')),

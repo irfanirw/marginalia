@@ -159,7 +159,7 @@ async function renderResume() {
     <div class="resume-top"><span class="pill accent">${icon('book')}Resume</span><span>${esc(relTime(last.at))}</span><span class="grow"></span>
       <span class="resume-pct">${pct}%<span class="bar"><i style="width:${pct}%"></i></span></span></div>
     <div class="resume-path">${esc(dir)}${dir ? ' /' : ''}</div>
-    <h2 class="resume-title">${esc(store.titleOf(last.id))}${store.isLocal(last.id) ? '' : '.md'}</h2>
+    <h2 class="resume-title">${esc(store.titleOf(last.id))}${store.isLocal(last.id) ? '' : (/(\.epub)$/i.test(last.id) ? '.epub' : '.md')}</h2>
     ${last.blockText ? `<div class="preview"><div class="preview-head">${icon('bookmark')}<span class="grow">${esc(last.blockId || '')}</span></div><p>“${esc(last.blockText)}”</p></div>` : ''}
     <div class="resume-foot">${icon('cloud')}<span>${store.isLocal(last.id) ? 'On device' : store.net.online ? 'Synced' : 'Cached'}</span>${last.size ? `<span>· ${kb(last.size)}</span>` : ''}<span class="grow"></span>
       <a class="btn primary" href="#/read/${encodeURIComponent(last.id)}">Continue ${icon('jump')}</a></div>
@@ -212,12 +212,15 @@ function fileRow(f, snippet, cls = '', cached = new Set()) {
   const id = f.id || f.path;
   const meta = snippet != null ? esc(snippet || f.path) : `${esc(relTime(f.created ?? f.mtime))} · ${readMins(f.size)} min read`;
   const badge = cached.has(id) ? `<span class="pill ok" title="Available offline" aria-label="Available offline">${icon('check')}<span class="pill-txt">Cached</span></span>` : '';
+  // A book is flattened to markdown server-side, so it reads identically to a note; the only
+  // thing the reader needs to know is which one it opened.
+  const epubTag = f.kind === 'epub' ? '<span class="pill">EPUB</span>' : '';
   // The Cached badge lives on the META line, never beside the title — beside it, it
   // took ~85 of ~145pt and crushed titles to ~5 chars on a phone (Arbit…, Burd…).
   return `<a class="row ${cls}" href="#/read/${encodeURIComponent(id)}">
     <span class="ico">${icon('file')}</span>
-    <span class="txt"><span class="name"><span>${esc(f.name.replace(/\.md$/i, ''))}</span></span>
-    <span class="meta"><span class="meta-txt">${meta}</span>${badge}</span></span>
+    <span class="txt"><span class="name"><span>${esc(f.name.replace(/\.(md|epub)$/i, ''))}</span></span>
+    <span class="meta"><span class="meta-txt">${meta}</span>${epubTag}${badge}</span></span>
     <span class="size">${kb(f.size)}</span>${icon('chev', 'chev')}</a>`;
 }
 
