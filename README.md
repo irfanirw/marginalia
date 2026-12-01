@@ -32,8 +32,24 @@ node scripts/build.js     # vendors markdown-it, stamps public/version.json
 
 ## GitHub Pages
 
-Pushing to `master`/`main` runs `.github/workflows/pages.yml`, which builds and publishes
-`public/`. Set **Settings → Pages → Source → GitHub Actions** once.
+Live at **https://irfanirw.github.io/marginalia/**
+
+Published from the **`gh-pages` branch**, whose root holds the built site:
+
+```bash
+scripts/publish-pages.sh "What changed"
+```
+
+That builds `public/`, copies it onto `gh-pages` and force-pushes. Pages is set to
+**Deploy from a branch → `gh-pages` → `/`**, so there is no CI involved.
+
+**Why a branch rather than a GitHub Actions workflow:** pushing `.github/workflows/*`
+requires the OAuth **`workflow`** scope, which a `gh auth login` device-flow token does not
+have by default — a push carrying workflow files is rejected outright. Publishing from a
+branch sidesteps it entirely. If you later want CI, widen the token with
+`gh auth refresh --scopes workflow` and add the workflow back.
+
+**Why not `/docs`:** that directory holds the iOS sideload screenshots.
 
 The app is **subpath-portable**: every asset path is relative, the manifest's `start_url` is
 `./#/library`, and `sw.js` derives its shell URLs from its own location. So it works at
@@ -44,8 +60,8 @@ The app is **subpath-portable**: every asset path is relative, the manifest's `s
 GitHub Pages **serves no custom response headers**, so `public/_headers` is inert there:
 no Content-Security-Policy, no cache-control, no `X-Content-Type-Options`. The same build on
 Cloudflare Pages does apply them (that's why the IFC Sentinel deploy is the stricter one).
-If a strict CSP matters for this app, host it on Cloudflare Pages instead — the only
-Pages-specific cost is losing that file.
+If a strict CSP matters for this app, host it on Cloudflare Pages instead — the only cost is
+losing header support.
 
 ## Server API
 
