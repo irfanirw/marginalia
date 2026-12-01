@@ -1,0 +1,56 @@
+# Builds an UNSIGNED iOS app on a free GitHub-hosted Mac. Sign it on your own machine with a
+# free Apple ID (Sideloadly or AltStore) — see README "Install on iPhone for free".
+name: iOS unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['ios-v*']
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Use the newest installed Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)" && xcodebuild -version
+
+      - name: Bundle the reader into the app
+        run: npm ci && npm run build:mobile
+
+      - name: Generate the native iOS project
+        working-directory: mobile
+        run: npm ci && npx expo prebuild --platform ios --no-install
+
+      - name: Install CocoaPods
+        working-directory: mobile/ios
+        run: pod install
+
+      - name: Archive (no code signing)
+        working-directory: mobile/ios
+        run: |
+          xcodebuild archive \
+            -workspace Marginalia.xcworkspace -scheme Marginalia -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Marginalia.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -40
+          test -d "$RUNNER_TEMP/Marginalia.xcarchive/Products/Applications/Marginalia.app"
+
+      - name: Package .ipa
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir Payload
+          cp -R Marginalia.xcarchive/Products/Applications/Marginalia.app Payload/
+          zip -qry Marginalia-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Marginalia-unsigned-ipa
+          path: ${{ runner.temp }}/Marginalia-unsigned.ipa
+          retention-days: 30
