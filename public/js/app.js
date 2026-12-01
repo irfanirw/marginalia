@@ -1097,7 +1097,7 @@ window.addEventListener('offline', () => toast('Offline — reading from cache')
 window.addEventListener('hashchange', router);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyPrefs);
 
-if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 applyPrefs();
 router();

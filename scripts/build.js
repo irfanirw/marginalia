@@ -20,7 +20,7 @@ fs.mkdirSync(OUT, { recursive: true });
 fs.copyFileSync(SRC, path.join(OUT, 'markdown-it.min.js'));
 console.log('vendored markdown-it.min.js → public/vendor');
 
-let commit = (process.env.CF_PAGES_COMMIT_SHA || '').slice(0, 7);
+let commit = (process.env.CF_PAGES_COMMIT_SHA || process.env.GITHUB_SHA || '').slice(0, 7);
 if (!commit) {
   try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT }).toString().trim().slice(0, 7); }
   catch { /* not a repo — leave unknown */ }
