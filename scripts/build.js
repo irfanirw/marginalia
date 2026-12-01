@@ -34,3 +34,6 @@ fs.writeFileSync(path.join(ROOT, 'public', 'version.json'), JSON.stringify({
   built: new Date().toISOString(),
 }, null, 2) + '\n');
 console.log(`stamped public/version.json → ${commit || 'unknown'}`);
+// The publishable site is public/. scripts/publish-pages.sh copies it onto the gh-pages
+// branch, which GitHub Pages serves from that branch's root. Deliberately NOT docs/ — that
+// directory holds the iOS sideload screenshots.
